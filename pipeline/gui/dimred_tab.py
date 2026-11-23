@@ -49,6 +49,7 @@ from dimred import (
 from clustering import cluster_color, gate_mask
 from groups import UNGROUPED, rel_key
 from gui.dimred_cluster import gate_color
+from gui.dimred_transfer import LABEL_CHANNEL_PREFIX
 from histogram_overlay import default_color
 from qc_clean import QC_CHANNEL, QC_GATE_NAME
 from gui.constants import GATE_SOURCE_NONE
@@ -60,7 +61,7 @@ COLOR_DENSITY = "Dichte"
 COLOR_CLUSTER_PREFIX = "Cluster: "
 COLOR_GATES = "Gates"
 _CHECK, _UNCHECK, _PARTIAL = "☑", "☐", "◪"
-_NON_FLUOR = ("FSC", "SSC", "Time", "TIME", "Event", "Width", "Height", QC_CHANNEL)
+_NON_FLUOR = ("FSC", "SSC", "Time", "TIME", "Event", "Width", "Height", QC_CHANNEL, LABEL_CHANNEL_PREFIX)
 LARGE_N_WARNING = 300_000
 
 
@@ -241,7 +242,7 @@ class DimRedTabMixin:
         bar2.pack(fill="x", padx=4, pady=2)
         ttk.Label(bar2, text="Färben nach:").pack(side="left")
         self.dr_color_var = tk.StringVar(value=COLOR_GROUP)
-        self.dr_color_combo = ttk.Combobox(bar2, textvariable=self.dr_color_var, state="readonly", width=24)
+        self.dr_color_combo = ttk.Combobox(bar2, textvariable=self.dr_color_var, state="readonly", width=22)
         self.dr_color_combo.pack(side="left", padx=4)
         self.dr_color_combo.bind("<<ComboboxSelected>>", lambda e: self._dr_draw())
         self.dr_split_var = tk.BooleanVar(value=False)
@@ -253,16 +254,16 @@ class DimRedTabMixin:
         ps.pack(side="left", padx=4)
         ps.bind("<<ComboboxSelected>>", lambda e: self._dr_draw())
         ps.bind("<Return>", lambda e: self._dr_draw())
-        ttk.Button(bar2, text="Kopieren", command=lambda: self._copy_to_clipboard(
-            self.dr_figure, self.dr_status_var)).pack(side="right")
-        ttk.Button(bar2, text="Plot exportieren...", command=lambda: self._open_plot_export(
-            self.dr_figure, self.dr_canvas, suffix="embedding", status_var=self.dr_status_var)).pack(
-            side="right", padx=4)
-
         self.dr_figure = Figure(figsize=(7, 6))
         self.dr_canvas = FigureCanvasTkAgg(self.dr_figure, master=emb_tab)
         self.dr_toolbar = NavigationToolbar2Tk(self.dr_canvas, emb_tab, pack_toolbar=True)
         self.dr_toolbar.update()
+        # export buttons live in the toolbar row (the option row above is full)
+        ttk.Button(self.dr_toolbar, text="Kopieren", command=lambda: self._copy_to_clipboard(
+            self.dr_figure, self.dr_status_var)).pack(side="right", padx=2)
+        ttk.Button(self.dr_toolbar, text="Plot exportieren...", command=lambda: self._open_plot_export(
+            self.dr_figure, self.dr_canvas, suffix="embedding", status_var=self.dr_status_var)).pack(
+            side="right", padx=2)
         self.dr_canvas.get_tk_widget().pack(fill="both", expand=True)
         self._dr_main_ax = None
         self._build_dr_heatmap_tab(self.dr_view_nb)
@@ -300,6 +301,7 @@ class DimRedTabMixin:
         self._dr_sizes.clear()
         self._dr_gate_stop()
         self._dr_result = None
+        self._dr_reset_transfers()
         s = self._dr_load_settings()
         self._dr_saved_channels = list(s.get("channels", []))
         self._dr_channels = []
@@ -475,19 +477,22 @@ class DimRedTabMixin:
             text += f"  ⚠ Mehr als {LARGE_N_WARNING:,} Events — die Berechnung kann sehr lange dauern."
         self.dr_plan_var.set(text)
 
-    def _dr_population_indices(self, path: str, need_channels: list[str] | None = None
+    def _dr_population_indices(self, path: str, need_channels: list[str] | None = None,
+                               source: str | None = None, qc_only: bool | None = None
                                ) -> tuple[np.ndarray, str | None]:
-        """Row indices of the population (+ QC) in the file, and an error text."""
+        """Row indices of the population (+ QC) in the file, and an error text.
+        Defaults: the population / QC choice currently set in the tab."""
         fcs = self._get_data(path)
         df = fcs.df
-        source = self.dr_pop_var.get()
+        source = self.dr_pop_var.get() if source is None else source
+        qc_only = bool(self.dr_qc_var.get()) if qc_only is None else qc_only
         mask, applied = self._named_population_mask(df, fcs.filename, source)
         if source != GATE_SOURCE_NONE and not applied:
             return np.array([], dtype=np.int64), f"{fcs.filename}: Gate-Set '{source}' gilt nicht für diese Datei"
         missing_gate = [a for a in applied if "Kanal fehlt" in a]
         if missing_gate:
             return np.array([], dtype=np.int64), f"{fcs.filename}: {missing_gate[0]}"
-        if self.dr_qc_var.get():
+        if qc_only:
             if QC_CHANNEL not in df.columns:
                 return np.array([], dtype=np.int64), f"{fcs.filename}: keine QC berechnet (Tab 'QC')"
             mask = mask & (df[QC_CHANNEL].to_numpy() >= 0.5)

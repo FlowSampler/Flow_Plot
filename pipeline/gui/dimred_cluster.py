@@ -74,13 +74,16 @@ class DimRedClusterMixin:
         r1.pack(fill="x", padx=2, pady=2)
         ttk.Label(r1, text="Methode:").pack(side="left")
         self.dr_cl_method_var = tk.StringVar(value=CL_FLOWSOM)
-        mc = ttk.Combobox(r1, textvariable=self.dr_cl_method_var, values=CL_METHODS, state="readonly", width=26)
+        mc = ttk.Combobox(r1, textvariable=self.dr_cl_method_var, values=CL_METHODS, state="readonly", width=25)
         mc.pack(side="left", padx=4)
         mc.bind("<<ComboboxSelected>>", lambda e: self._dr_cl_update_method())
         ttk.Label(r1, text="auf:").pack(side="left")
         self.dr_cl_on_var = tk.StringVar(value=CL_ON_MARKERS)
-        ttk.Combobox(r1, textvariable=self.dr_cl_on_var, values=CL_ON, state="readonly", width=18).pack(
+        ttk.Combobox(r1, textvariable=self.dr_cl_on_var, values=CL_ON, state="readonly", width=17).pack(
             side="left", padx=4)
+        r1b = ttk.Frame(cl)
+        r1b.pack(fill="x", padx=2, pady=(0, 2))
+        self._dr_cl_param_row = r1b
         self.dr_cl_k_var = tk.StringVar(value=str(CL_DEFAULTS["k"]))
         self.dr_cl_som_var = tk.StringVar(value=str(CL_DEFAULTS["som_dim"]))
         self.dr_cl_nn_var = tk.StringVar(value=str(CL_DEFAULTS["n_neighbors"]))
@@ -90,11 +93,11 @@ class DimRedClusterMixin:
                                   ("som", "SOM-Gitter:", self.dr_cl_som_var, 4),
                                   ("nn", "Nachbarn:", self.dr_cl_nn_var, 4),
                                   ("res", "Auflösung:", self.dr_cl_res_var, 5)):
-            f = ttk.Frame(r1)
+            f = ttk.Frame(r1b)
             ttk.Label(f, text=text).pack(side="left")
             ttk.Entry(f, textvariable=var, width=w).pack(side="left", padx=(2, 0))
             self._dr_cl_param_w[key] = f
-        self._dr_cl_run_btn = ttk.Button(r1, text="Clustern", command=self._dr_cluster_compute)
+        self._dr_cl_run_btn = ttk.Button(r1b, text="Clustern", command=self._dr_cluster_compute)
         self._dr_cl_run_btn.pack(side="right")
         self._dr_cl_anchor = self._dr_cl_run_btn
 
@@ -102,23 +105,31 @@ class DimRedClusterMixin:
         r2.pack(fill="x", padx=2, pady=(0, 2))
         ttk.Label(r2, text="Populationen:").pack(side="left")
         self.dr_popsrc_var = tk.StringVar(value="")
-        self.dr_popsrc_combo = ttk.Combobox(r2, textvariable=self.dr_popsrc_var, state="readonly", width=26)
+        self.dr_popsrc_combo = ttk.Combobox(r2, textvariable=self.dr_popsrc_var, state="readonly", width=24)
         self.dr_popsrc_combo.pack(side="left", padx=4)
         self.dr_popsrc_combo.bind("<<ComboboxSelected>>", lambda e: self._dr_on_popsrc_changed())
         ttk.Button(r2, text="Cluster benennen...", command=self._dr_cl_rename_dialog).pack(side="left")
         ttk.Button(r2, text="Löschen", command=self._dr_cl_delete).pack(side="left", padx=2)
-        ttk.Separator(r2, orient="vertical").pack(side="left", fill="y", padx=8)
-        self.dr_gate_btn = ttk.Button(r2, text="Polygon-Gate zeichnen", command=self._dr_gate_toggle)
+
+        r3 = ttk.Frame(cl)
+        r3.pack(fill="x", padx=2, pady=(0, 2))
+        self.dr_gate_btn = ttk.Button(r3, text="Polygon-Gate zeichnen", command=self._dr_gate_toggle)
         self.dr_gate_btn.pack(side="left")
-        ttk.Label(r2, text="Gate:").pack(side="left", padx=(6, 0))
+        ttk.Label(r3, text="Gate:").pack(side="left", padx=(6, 0))
         self.dr_gate_var = tk.StringVar(value="")
-        self.dr_gate_combo = ttk.Combobox(r2, textvariable=self.dr_gate_var, state="readonly", width=16)
+        self.dr_gate_combo = ttk.Combobox(r3, textvariable=self.dr_gate_var, state="readonly", width=14)
         self.dr_gate_combo.pack(side="left", padx=4)
-        ttk.Button(r2, text="Umbenennen", command=self._dr_gate_rename).pack(side="left")
-        ttk.Button(r2, text="Löschen", command=self._dr_gate_delete).pack(side="left", padx=2)
+        ttk.Button(r3, text="Umbenennen", command=self._dr_gate_rename).pack(side="left")
+        ttk.Button(r3, text="Löschen", command=self._dr_gate_delete).pack(side="left", padx=2)
         self.dr_show_gates_var = tk.BooleanVar(value=True)
-        ttk.Checkbutton(r2, text="Gates zeigen", variable=self.dr_show_gates_var,
+        ttk.Checkbutton(r3, text="Gates zeigen", variable=self.dr_show_gates_var,
                         command=self._dr_draw).pack(side="left", padx=6)
+
+        r4 = ttk.Frame(cl)
+        r4.pack(fill="x", padx=2, pady=(0, 2))
+        ttk.Button(r4, text="Auf alle Events übertragen...", command=self._dr_transfer_dialog).pack(side="left")
+        ttk.Label(r4, text="→ Cluster/Gates als Kanal + Gate-Set in allen Tabs", foreground="#777").pack(
+            side="left", padx=6)
         self._dr_cl_update_method()
 
     def _dr_cl_update_method(self):
@@ -145,6 +156,8 @@ class DimRedClusterMixin:
         self.dr_hm_group_combo = ttk.Combobox(bar, textvariable=self.dr_hm_group_var, state="readonly", width=18)
         self.dr_hm_group_combo.pack(side="left", padx=4)
         self.dr_hm_group_combo.bind("<<ComboboxSelected>>", lambda e: self._dr_draw_heatmap())
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", padx=4, pady=(0, 2))
         self.dr_hm_rows_var = tk.BooleanVar(value=True)
         self.dr_hm_cols_var = tk.BooleanVar(value=False)
         self.dr_hm_text_var = tk.BooleanVar(value=True)
@@ -172,6 +185,8 @@ class DimRedClusterMixin:
         c.pack(side="left", padx=4)
         c.bind("<<ComboboxSelected>>", lambda e: self._dr_draw_freq())
         self.dr_fq_test_var = tk.BooleanVar(value=True)
+        bar = ttk.Frame(tab)
+        bar.pack(fill="x", padx=4, pady=(0, 2))
         ttk.Checkbutton(bar, text="Kruskal-Wallis p (unkorrigiert)", variable=self.dr_fq_test_var,
                         command=self._dr_draw_freq).pack(side="left", padx=4)
         ttk.Button(bar, text="Kopieren", command=lambda: self._copy_to_clipboard(

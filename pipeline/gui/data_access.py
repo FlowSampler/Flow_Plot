@@ -57,6 +57,11 @@ class DataAccessMixin:
             good = self._qc_good_mask(path, len(data.df)) if hasattr(self, "_qc_good_mask") else None
             if good is not None:
                 data = dataclasses.replace(data, df=data.df.assign(**{QC_CHANNEL: good.astype(float)}))
+            # clusters / gates of an embedding transferred to all events (tab
+            # 'Dimensionsreduktion'): channels 'DR <result> | ...'
+            labels = self._dr_label_columns(path, len(data.df)) if hasattr(self, "_dr_label_columns") else {}
+            if labels:
+                data = dataclasses.replace(data, df=data.df.assign(**labels))
             self.data_cache[path] = data
         return self.data_cache[path]
 
@@ -66,7 +71,8 @@ class DataAccessMixin:
         compensation off and no derived parameters both caches share the
         same object anyway."""
         if path in self.data_cache and self.data_cache[path].compensation == "keine" \
-                and not getattr(self, "derived_params", []) and QC_CHANNEL not in self.data_cache[path].df.columns:
+                and not getattr(self, "derived_params", []) and QC_CHANNEL not in self.data_cache[path].df.columns \
+                and not (hasattr(self, "_dr_transfers") and self._dr_transfers()):
             return self.data_cache[path]
         if path not in self._raw_cache:
             if len(self._raw_cache) >= 3:

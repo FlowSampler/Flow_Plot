@@ -104,6 +104,7 @@ Flow_Plot/
 │   │   ├── qc_tab.py         #   QC-Tab (flowAI-ähnliche Bereinigung)
 │   │   ├── dimred_tab.py     #   Dimensionsreduktion-Tab (UMAP / opt-SNE / t-SNE / PCA)
 │   │   ├── dimred_cluster.py #   ... Clustering, Gates, Heatmap, Häufigkeiten
+│   │   ├── dimred_transfer.py #  ... Cluster/Gates auf alle Events übertragen (Kanal + Gate-Sets)
 │   │   ├── groups_dialog.py  #   Gruppen zuordnen (Datei → Gruppe)
 │   │   ├── wsp_dialog.py     #   FlowJo-Workspace-Import-Dialog
 │   │   ├── experiment.py     #   Experiment-Ordner, Dateiliste, ausgeblendete Dateien
@@ -491,9 +492,27 @@ Unter-Tabs rechts:
   (Balken) und optional Kruskal-Wallis-p (unkorrigiert, nur bei ≥ 2 Dateien in ≥ 2 Gruppen) —
   oder gestapelt je Gruppe / je Datei. CSV mit Anzahl und % pro Datei für die eigene Statistik.
 
-Hinweis: Clustering und Gates gelten nur für die **Stichprobe** des Ergebnisses, nicht für alle
-Events der Dateien. Bei gleich großen Stichproben pro Datei sind die Prozentwerte trotzdem
-unverzerrte Schätzer der Anteile in der Vorgate-Population.
+Clustering und Gates gelten zunächst nur für die **Stichprobe** des Ergebnisses. Bei gleich
+großen Stichproben pro Datei sind die Prozentwerte trotzdem unverzerrte Schätzer der Anteile in
+der Vorgate-Population.
+
+**Auf alle Events übertragen...**: jedes Event der Vorgate-Population (wie beim Berechnen der
+Einbettung, inkl. "nur QC-gute") bekommt das Label seiner k nächsten Stichproben-Events
+(Mehrheit, Standard k = 15, in denselben transformierten Markern wie die Einbettung — klappt
+daher für UMAP, t-SNE, opt-SNE und PCA gleichermaßen). Stichproben-Events behalten ihr Label.
+Ergebnis:
+
+- ein neuer Kanal pro Clustering (`DR <Ergebnis> | <Clustering>`, Wert = Clusternummer,
+  0 = außerhalb des Vorgates) bzw. pro Gate (`DR <Ergebnis> | Gate <Name>`, 1 = im Gate),
+  gespeichert in `embeddings/labels/` und in allen Tabs verfügbar;
+- optional ein Gate-Set pro Cluster/Gate (Scope: alle Dateien), z.B.
+  `test UMAP | FlowSOM k=10 | CD4 T-Zellen` — damit stehen die Cluster als Population in
+  Statistik, Kinetik, Histogramm-Overlay und Panel-Export zur Verfügung.
+
+Als Kontrolle wird angezeigt, wie viel Prozent der Stichproben-Events die Nachbarschafts-Abstimmung
+selbst richtig zuordnet (leave-one-out). Optional auch auf Dateien anwenden, die nicht in der
+Einbettung waren (gleiche Kanäle nötig). Nach dem Umbenennen von Clustern erneut übertragen,
+damit die Gate-Set-Namen stimmen; "Entfernen" im Dialog löscht Kanal und Gate-Sets wieder.
 
 ## Hinweise
 

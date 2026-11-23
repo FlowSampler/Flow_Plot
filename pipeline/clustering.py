@@ -259,6 +259,54 @@ def cluster_color(i: int) -> str:
     return to_hex(pal[i % len(pal)])
 
 
+# ---- transfer to all events (kNN classifier) -----------------------------------------
+class KnnTransfer:
+    """Assigns events that were not in the sample the labels of their k
+    nearest sampled events (majority vote) in the same marker space the
+    embedding/clustering used. Works for every method (t-SNE has no
+    'transform' for new points; this does not need one)."""
+
+    def __init__(self, ref_X: np.ndarray, k: int = 15):
+        from sklearn.neighbors import NearestNeighbors
+
+        self.ref_X = np.ascontiguousarray(ref_X, dtype=np.float32)
+        self.k = int(max(1, min(k, len(self.ref_X) - 1)))
+        self.nn = NearestNeighbors(n_neighbors=self.k, n_jobs=-1).fit(self.ref_X)
+
+    def neighbors(self, X: np.ndarray, chunk: int = 200_000) -> np.ndarray:
+        X = np.ascontiguousarray(X, dtype=np.float32)
+        out = np.empty((len(X), self.k), dtype=np.int64)
+        for s in range(0, len(X), chunk):
+            out[s:s + chunk] = self.nn.kneighbors(X[s:s + chunk], return_distance=False)
+        return out
+
+    def self_neighbors(self) -> np.ndarray:
+        """Neighbours of the reference events among the OTHER reference events
+        (leave-one-out) — for an agreement check."""
+        idx = self.nn.kneighbors(self.ref_X, n_neighbors=self.k + 1, return_distance=False)
+        rows = np.arange(len(idx))[:, None]
+        keep = idx != rows
+        keep[keep.all(axis=1), -1] = False
+        return idx[keep].reshape(len(idx), self.k)
+
+
+def vote_labels(labels: np.ndarray, nbr: np.ndarray) -> np.ndarray:
+    """Majority label among the neighbours (ties -> lower label = larger cluster)."""
+    n_lab = int(labels.max()) + 1 if len(labels) else 1
+    out = np.empty(len(nbr), dtype=np.int32)
+    for s in range(0, len(nbr), 100_000):
+        lab = labels[nbr[s:s + 100_000]]
+        counts = np.zeros((len(lab), n_lab), dtype=np.int32)
+        np.add.at(counts, (np.repeat(np.arange(len(lab)), lab.shape[1]), lab.ravel()), 1)
+        out[s:s + 100_000] = counts.argmax(axis=1)
+    return out
+
+
+def vote_member(member: np.ndarray, nbr: np.ndarray) -> np.ndarray:
+    """In a gate if at least half of the neighbours are."""
+    return member.astype(np.float32)[nbr].mean(axis=1) >= 0.5
+
+
 # ---- statistics --------------------------------------------------------------------
 HM_SCALE_01 = "0–1 je Marker"
 HM_SCALE_Z = "z-Score je Marker"
