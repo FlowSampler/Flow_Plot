@@ -41,11 +41,14 @@ from dimred import (
     list_results,
     load_result,
     plan_sample_sizes,
+    safe_name,
     save_result,
     transform_values,
     zscore,
 )
+from clustering import cluster_color, gate_mask
 from groups import UNGROUPED, rel_key
+from gui.dimred_cluster import gate_color
 from histogram_overlay import default_color
 from qc_clean import QC_CHANNEL, QC_GATE_NAME
 from gui.constants import GATE_SOURCE_NONE
@@ -54,6 +57,8 @@ DR_SETTINGS_FILE = "settings.json"
 COLOR_GROUP = "Gruppe"
 COLOR_FILE = "Datei"
 COLOR_DENSITY = "Dichte"
+COLOR_CLUSTER_PREFIX = "Cluster: "
+COLOR_GATES = "Gates"
 _CHECK, _UNCHECK, _PARTIAL = "☑", "☐", "◪"
 _NON_FLUOR = ("FSC", "SSC", "Time", "TIME", "Event", "Width", "Height", QC_CHANNEL)
 LARGE_N_WARNING = 300_000
@@ -227,7 +232,12 @@ class DimRedTabMixin:
         self.dr_result_combo.bind("<<ComboboxSelected>>", lambda e: self._dr_load_selected())
         ttk.Button(bar, text="Löschen...", command=self._dr_delete_selected).pack(side="left")
         ttk.Button(bar, text="Daten exportieren (CSV)...", command=self._dr_export_csv).pack(side="right")
-        bar2 = ttk.Frame(right)
+        self._build_dr_cluster_bars(right)
+        self.dr_view_nb = ttk.Notebook(right)
+        self.dr_view_nb.pack(fill="both", expand=True, padx=4, pady=(2, 4))
+        emb_tab = ttk.Frame(self.dr_view_nb)
+        self.dr_view_nb.add(emb_tab, text="Einbettung")
+        bar2 = ttk.Frame(emb_tab)
         bar2.pack(fill="x", padx=4, pady=2)
         ttk.Label(bar2, text="Färben nach:").pack(side="left")
         self.dr_color_var = tk.StringVar(value=COLOR_GROUP)
@@ -250,9 +260,13 @@ class DimRedTabMixin:
             side="right", padx=4)
 
         self.dr_figure = Figure(figsize=(7, 6))
-        self.dr_canvas = FigureCanvasTkAgg(self.dr_figure, master=right)
-        NavigationToolbar2Tk(self.dr_canvas, right, pack_toolbar=True).update()
+        self.dr_canvas = FigureCanvasTkAgg(self.dr_figure, master=emb_tab)
+        self.dr_toolbar = NavigationToolbar2Tk(self.dr_canvas, emb_tab, pack_toolbar=True)
+        self.dr_toolbar.update()
         self.dr_canvas.get_tk_widget().pack(fill="both", expand=True)
+        self._dr_main_ax = None
+        self._build_dr_heatmap_tab(self.dr_view_nb)
+        self._build_dr_freq_tab(self.dr_view_nb)
 
         self._dr_update_method()
         self._refresh_dimred_files()
@@ -284,13 +298,14 @@ class DimRedTabMixin:
         self._dr_checked = set()
         self._dr_counts.clear()
         self._dr_sizes.clear()
+        self._dr_gate_stop()
         self._dr_result = None
         s = self._dr_load_settings()
         self._dr_saved_channels = list(s.get("channels", []))
         self._dr_channels = []
         self._refresh_dimred_files()
         self._dr_refresh_results()
-        self._dr_draw()
+        self._dr_after_result_change()
 
     # ---------------------------------------------------------------- file tree
     def _refresh_dimred_files(self):
@@ -690,10 +705,10 @@ class DimRedTabMixin:
             saved = f" Gespeichert: {path}"
         except OSError as exc:
             saved = f" (nicht gespeichert: {exc})"
+        self._dr_gate_stop()
         self._dr_result = res
         self._dr_refresh_results(select=res.name)
-        self._dr_prepare_color_options()
-        self._dr_draw()
+        self._dr_after_result_change()
         self.dr_status_var.set(f"{res.method}: {res.n_events:,} Events in {info.get('seconds', 0):.0f} s.{saved}"
                                + ("  ⚠ " + " ".join(warns) if warns else ""))
 
@@ -717,6 +732,7 @@ class DimRedTabMixin:
         path = dict(self._dr_results).get(name)
         if not path:
             return
+        self._dr_gate_stop()
         try:
             self._dr_result = load_result(path)
         except (OSError, ValueError, KeyError) as exc:
@@ -727,9 +743,10 @@ class DimRedTabMixin:
         self.dr_status_var.set(
             f"Geladen: {res.name} — {res.method}, {res.n_events:,} Events, {len(res.files)} Datei(en), "
             f"Population '{res.params.get('population', '?')}', erstellt {res.params.get('created', '?')}"
-            + (f", {info['seconds']:.0f} s" if "seconds" in info else ""))
-        self._dr_prepare_color_options()
-        self._dr_draw()
+            + (f", {info['seconds']:.0f} s" if "seconds" in info else "")
+            + (f", {len(res.clusterings)} Clustering(s), {len(res.gates)} Gate(s)"
+               if res.clusterings or res.gates else ""))
+        self._dr_after_result_change()
 
     def _dr_delete_selected(self):
         name = self.dr_result_var.get()
@@ -741,10 +758,11 @@ class DimRedTabMixin:
         except OSError as exc:
             messagebox.showerror("Löschen fehlgeschlagen", str(exc))
             return
-        if self._dr_result is not None and self._dr_result.name == name:
+        if self._dr_result is not None and safe_name(self._dr_result.name) == name:
+            self._dr_gate_stop()
             self._dr_result = None
         self._dr_refresh_results()
-        self._dr_draw()
+        self._dr_after_result_change()
 
     def _dr_export_csv(self):
         res = self._dr_result
@@ -768,7 +786,11 @@ class DimRedTabMixin:
     # ---------------------------------------------------------------- drawing
     def _dr_prepare_color_options(self):
         res = self._dr_result
-        opts = [COLOR_GROUP, COLOR_FILE, COLOR_DENSITY] + (list(res.labels) if res is not None else [])
+        opts = [COLOR_GROUP, COLOR_FILE, COLOR_DENSITY]
+        if res is not None:
+            opts += [f"{COLOR_CLUSTER_PREFIX}{cl['name']}" for cl in res.clusterings]
+            opts += [COLOR_GATES] if res.gates else []
+            opts += list(res.labels)
         self.dr_color_combo["values"] = opts
         if self.dr_color_var.get() not in opts:
             self.dr_color_var.set(COLOR_GROUP)
@@ -784,8 +806,11 @@ class DimRedTabMixin:
     def _dr_draw(self):
         if not hasattr(self, "dr_figure"):
             return
+        if getattr(self, "_dr_selector", None) is not None:
+            self._dr_gate_stop("Gate-Zeichnen beendet, weil der Plot neu gezeichnet wurde.")
         fig = self.dr_figure
         fig.clear()
+        self._dr_main_ax = None
         # constrained layout leaves room for colorbar and the legend outside the axes
         fig.set_layout_engine("constrained")
         res = self._dr_result
@@ -812,6 +837,7 @@ class DimRedTabMixin:
 
         # colors
         legend = []
+        cluster_labels = None
         cvals = None
         rgba = None
         cmap = "turbo"
@@ -834,6 +860,26 @@ class DimRedTabMixin:
             yi = np.clip(np.searchsorted(ye, xy[:, 1], side="right") - 1, 0, 199)
             cvals = np.log1p(H[xi, yi])
             perm = np.argsort(cvals)  # densest on top
+        elif color_by.startswith(COLOR_CLUSTER_PREFIX) and any(
+                cl["name"] == color_by[len(COLOR_CLUSTER_PREFIX):] for cl in res.clusterings):
+            from matplotlib.colors import to_rgba_array
+
+            cl = next(c for c in res.clusterings if c["name"] == color_by[len(COLOR_CLUSTER_PREFIX):])
+            ccols = [cluster_color(i) for i in range(len(cl["names"]))]
+            rgba = to_rgba_array(ccols)[cl["labels"]]
+            legend = list(zip(cl["names"], ccols))
+            cluster_labels = cl
+        elif color_by == COLOR_GATES and res.gates:
+            from matplotlib.colors import to_rgba_array
+
+            rgba = np.tile(to_rgba_array(["#d0d0d0"]), (n, 1))
+            inside = np.zeros(n, dtype=bool)
+            for i, g in enumerate(res.gates):  # later gates are drawn over earlier ones where they overlap
+                m = gate_mask(xy, g["vertices"])
+                rgba[m] = to_rgba_array([gate_color(i)])[0]
+                inside |= m
+            perm = np.concatenate([perm[~inside[perm]], perm[inside[perm]]])  # gated events on top
+            legend = [(g["name"], gate_color(i)) for i, g in enumerate(res.gates)] + [("außerhalb", "#d0d0d0")]
         elif color_by in res.labels:
             cvals = res.values[:, res.labels.index(color_by)].astype(float)
             vmin, vmax = np.nanpercentile(cvals, [1, 99])
@@ -872,8 +918,18 @@ class DimRedTabMixin:
                 ax.set_ylim(xy[:, 1].min() - pad_y, xy[:, 1].max() + pad_y)
         else:
             ax = fig.add_subplot(111)
+            self._dr_main_ax = ax
             mappable = scatter(ax, None)
             style(ax, f"{res.name} — {res.method}, {n:,} Events")
+            if cluster_labels is not None and len(cluster_labels["names"]) <= 60:
+                import matplotlib.patheffects as pe
+
+                for i, nm in enumerate(cluster_labels["names"]):
+                    sel = cluster_labels["labels"] == i
+                    if sel.any():
+                        cx, cy = np.median(xy[sel], axis=0)
+                        ax.text(cx, cy, nm, fontsize=8, fontweight="bold", ha="center", va="center",
+                                path_effects=[pe.withStroke(linewidth=2.5, foreground="white")])
             if legend:
                 from matplotlib.lines import Line2D
 
@@ -882,6 +938,7 @@ class DimRedTabMixin:
                 title = None if len(legend) <= 25 else f"(erste 25 von {len(legend)})"
                 ax.legend(handles=handles, fontsize=7, loc="center left", bbox_to_anchor=(1.01, 0.5), frameon=False,
                           title=title, title_fontsize=7)
+        self._dr_draw_gates([a for a in fig.axes])
         if cvals is not None and mappable is not None and color_by != COLOR_DENSITY:
             cb = fig.colorbar(mappable, ax=fig.axes, shrink=0.8)
             cb.set_label(color_by, fontsize=8)

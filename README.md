@@ -22,7 +22,9 @@ Oberfläche (Tkinter + Matplotlib).
 - **QC (flowAI-ähnlich)**: automatische Bereinigung über die Messzeit (Flussrate, Signalsprünge,
   gesättigte Events, optional Zusammensetzung nach dem flowClean-Prinzip) → Gate „QC Good Events“
 - **Dimensionsreduktion**: UMAP, opt-SNE, t-SNE und PCA über viele Dateien, Dateien nach Gruppen
-  auswählen, Vorgate, gleich große Stichproben pro Datei oder pro Gruppe
+  auswählen, Vorgate, gleich große Stichproben pro Datei oder pro Gruppe; Clustering (FlowSOM-,
+  PhenoGraph/Leiden-ähnlich, k-Means), Polygon-Gates auf der Einbettung, Marker-Heatmap der
+  Cluster und Cluster-Häufigkeiten je Gruppe
 - **Export** als CSV/PNG, Plots per Klick in die Zwischenablage (Strg+V in PowerPoint/Word)
 
 ## Installation
@@ -101,6 +103,7 @@ Flow_Plot/
 │   │   ├── panel_tab.py      #   Panel-Export-Tab
 │   │   ├── qc_tab.py         #   QC-Tab (flowAI-ähnliche Bereinigung)
 │   │   ├── dimred_tab.py     #   Dimensionsreduktion-Tab (UMAP / opt-SNE / t-SNE / PCA)
+│   │   ├── dimred_cluster.py #   ... Clustering, Gates, Heatmap, Häufigkeiten
 │   │   ├── groups_dialog.py  #   Gruppen zuordnen (Datei → Gruppe)
 │   │   ├── wsp_dialog.py     #   FlowJo-Workspace-Import-Dialog
 │   │   ├── experiment.py     #   Experiment-Ordner, Dateiliste, ausgeblendete Dateien
@@ -113,6 +116,7 @@ Flow_Plot/
 │   ├── groups.py             # Probengruppen: groups.json, automatische Vorschläge
 │   ├── qc_clean.py           # QC über die Messzeit (Flussrate, Changepoints, Sättigung)
 │   ├── dimred.py             # Downsampling, Transformation, UMAP / opt-SNE / t-SNE / PCA
+│   ├── clustering.py         # FlowSOM-/Leiden-/k-Means-Clustering, Gates, Cluster-Statistik
 │   ├── kinetics.py           # Ratio, Zeit-Binning, Kinetik- und Ridgeline-Plots
 │   ├── histogram_overlay.py  # Histogramm-Overlays mehrerer Dateien
 │   ├── transforms.py         # Achsen-Transformationen (Linear / Log / Logicle)
@@ -460,7 +464,36 @@ Ergebnisse landen mit allen Einstellungen (Dateien, Gruppen, Population, Stichpr
 Kanäle, Kompensation) in `embeddings/<Name>.npz` und können oben wieder geladen werden.
 Färben nach Gruppe, Datei, Dichte oder Markerexpression; "ein Panel pro Gruppe" zeigt jede
 Gruppe vor den übrigen Events in Grau. Export als CSV (Koordinaten + Datei, Gruppe, Event-Nr.,
-transformierte Werte) und Plot-Export / Zwischenablage wie in den anderen Tabs.
+transformierte Werte, Cluster und Gates) und Plot-Export / Zwischenablage wie in den anderen Tabs.
+
+**Clustering & Gates** (Leiste über dem Plot, arbeitet auf den Events des geladenen Ergebnisses):
+
+- **FlowSOM (SOM + Metacluster)**: Batch-SOM (Standard 10×10 Knoten), danach hierarchisches
+  Metaclustering (Ward) in k Cluster. Ähnlich, aber nicht identisch mit dem R-Paket FlowSOM
+  (dort Online-SOM + ConsensusClusterPlus). Schnell, auch für viele Events.
+- **Leiden (PhenoGraph-ähnlich)**: kNN-Graph mit Jaccard-Gewichten wie PhenoGraph, Community-Suche
+  mit Leiden statt Louvain. Die Clusterzahl ergibt sich aus der **Auflösung** (größer = mehr Cluster).
+- **k-Means** als einfache Referenz.
+- Geclustert wird standardmäßig auf den **Markern** (transformiert, wie für die Einbettung; mit
+  z-Score, falls die Einbettung so berechnet wurde), wahlweise auf den 2D-Koordinaten. C1 ist
+  immer der größte Cluster. "Cluster benennen..." vergibt eigene Namen (z.B. "CD4 T-Zellen").
+- **Polygon-Gate zeichnen**: Eckpunkte in den Plot klicken, mit Klick auf den ersten Punkt
+  schließen, Namen vergeben. Gates dürfen sich überlappen.
+- Clusterings und Gates werden im Ergebnis (`embeddings/<Name>.npz`) gespeichert.
+
+Unter-Tabs rechts:
+
+- **Heatmap (Marker je Population)**: Median jedes Markers pro Cluster bzw. Gate, wahlweise 0–1
+  je Marker skaliert, als z-Score oder als transformierter Median; Zeilen/Marker nach Ähnlichkeit
+  sortierbar, Farbleiste = Clusterfarbe im Plot, rechts der Anteil an allen Events. Über "Events"
+  nur eine Gruppe zeigen. CSV mit Medianen und Eventzahlen.
+- **Häufigkeiten je Gruppe**: Anteil jedes Clusters/Gates pro Datei (Punkte) mit Gruppenmittel
+  (Balken) und optional Kruskal-Wallis-p (unkorrigiert, nur bei ≥ 2 Dateien in ≥ 2 Gruppen) —
+  oder gestapelt je Gruppe / je Datei. CSV mit Anzahl und % pro Datei für die eigene Statistik.
+
+Hinweis: Clustering und Gates gelten nur für die **Stichprobe** des Ergebnisses, nicht für alle
+Events der Dateien. Bei gleich großen Stichproben pro Datei sind die Prozentwerte trotzdem
+unverzerrte Schätzer der Anteile in der Vorgate-Population.
 
 ## Hinweise
 

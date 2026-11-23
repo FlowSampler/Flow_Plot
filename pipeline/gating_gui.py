@@ -40,6 +40,7 @@ from gui.derived_dialog import DerivedParamsMixin
 from gui.metadata_dialog import MetadataInspectorMixin
 from gui.groups_dialog import GroupsMixin
 from gui.qc_tab import QcTabMixin
+from gui.dimred_cluster import DimRedClusterMixin
 from gui.dimred_tab import DimRedTabMixin
 from gui.experiment import ExperimentMixin
 from gui.data_access import DataAccessMixin
@@ -63,6 +64,7 @@ class GatingApp(
     GroupsMixin,
     QcTabMixin,
     DimRedTabMixin,
+    DimRedClusterMixin,
     ExperimentMixin,
     DataAccessMixin,
     CommonMixin,

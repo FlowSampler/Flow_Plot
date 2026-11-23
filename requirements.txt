@@ -11,5 +11,8 @@ openpyxl>=3.1
 umap-learn>=0.5.7
 openTSNE>=1.0
 scikit-learn>=1.4
+# Clustering im Tab "Dimensionsreduktion": Leiden (PhenoGraph-ähnlich)
+igraph>=0.11
+leidenalg>=0.10
 # nur für "Plot in Zwischenablage kopieren" (Windows-Zwischenablage)
 pywin32>=306; sys_platform == "win32"

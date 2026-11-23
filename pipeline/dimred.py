@@ -294,6 +294,10 @@ class EmbeddingResult:
     labels: list[str]             # display labels (channel + marker)
     values: np.ndarray            # (n, n_channels) transformed input values (before z-score)
     params: dict = field(default_factory=dict)
+    # [{"name", "method", "params", "info", "names": [cluster names], "labels": (n,) int array}]
+    clusterings: list = field(default_factory=list)
+    # [{"name", "vertices": [[x, y], ...]}]  polygons in embedding coordinates
+    gates: list = field(default_factory=list)
 
     @property
     def n_events(self) -> int:
@@ -314,6 +318,14 @@ class EmbeddingResult:
         })
         for j, lab in enumerate(self.labels):
             df[lab] = self.values[:, j]
+        for cl in self.clusterings:
+            df[f"Cluster: {cl['name']}"] = np.asarray(cl["names"], dtype=object)[cl["labels"]]
+        if self.gates:
+            from matplotlib.path import Path
+
+            for g in self.gates:
+                df[f"Gate: {g['name']}"] = Path(np.asarray(g["vertices"], float)).contains_points(
+                    self.coords.astype(float)).astype(np.int8)
         return df
 
     @property
@@ -332,23 +344,35 @@ def safe_name(name: str) -> str:
 def save_result(res: EmbeddingResult, directory: str) -> str:
     os.makedirs(directory, exist_ok=True)
     path = os.path.join(directory, safe_name(res.name) + ".npz")
+    cl_meta = [{k: v for k, v in cl.items() if k != "labels"} for cl in res.clusterings]
     meta = {"name": res.name, "method": res.method, "files": res.files, "groups": res.groups,
-            "channels": res.channels, "labels": res.labels, "params": res.params}
+            "channels": res.channels, "labels": res.labels, "params": res.params,
+            "clusterings": cl_meta, "gates": res.gates}
+    arrays = {f"cl_{i}": np.asarray(cl["labels"], dtype=np.int32) for i, cl in enumerate(res.clusterings)}
+    # write to a temp file first so an interrupted save never destroys the existing result
+    tmp = path + ".tmp.npz"
     np.savez_compressed(
-        path, coords=res.coords.astype(np.float32), file_idx=res.file_idx.astype(np.int32),
+        tmp, coords=res.coords.astype(np.float32), file_idx=res.file_idx.astype(np.int32),
         event_idx=res.event_idx.astype(np.int64), values=res.values.astype(np.float32),
-        meta=np.array(json.dumps(meta, ensure_ascii=False)),
+        meta=np.array(json.dumps(meta, ensure_ascii=False)), **arrays,
     )
+    os.replace(tmp, path)
     return path
 
 
 def load_result(path: str) -> EmbeddingResult:
     with np.load(path, allow_pickle=False) as z:
         meta = json.loads(str(z["meta"]))
+        clusterings = []
+        for i, cl in enumerate(meta.get("clusterings", [])):
+            key = f"cl_{i}"
+            if key in z.files:
+                clusterings.append(dict(cl, labels=z[key]))
         return EmbeddingResult(
             name=meta["name"], method=meta["method"], coords=z["coords"], file_idx=z["file_idx"],
             event_idx=z["event_idx"], files=meta["files"], groups=meta["groups"], channels=meta["channels"],
             labels=meta["labels"], values=z["values"], params=meta.get("params", {}),
+            clusterings=clusterings, gates=list(meta.get("gates", [])),
         )
 
 
@@ -358,7 +382,7 @@ def list_results(directory: str) -> list[tuple[str, str]]:
         return []
     out = []
     for f in os.listdir(directory):
-        if f.lower().endswith(".npz"):
+        if f.lower().endswith(".npz") and not f.lower().endswith(".tmp.npz"):
             p = os.path.join(directory, f)
             out.append((os.path.getmtime(p), os.path.splitext(f)[0], p))
     out.sort(reverse=True)
