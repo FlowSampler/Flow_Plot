@@ -53,7 +53,7 @@ def load_fcs(path: str) -> FcsData:
     )
 
 
-_RESERVED_SUBDIRS = {"gates", "exports", "panels", "strategies", "compensation"}
+_RESERVED_SUBDIRS = {"gates", "exports", "panels", "strategies", "compensation", "qc", "embeddings"}
 
 _NUM_RE = re.compile(r"(\d+)")
 

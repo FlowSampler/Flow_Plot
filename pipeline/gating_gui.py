@@ -38,6 +38,9 @@ from gui.panel_tab import PanelTabMixin
 from gui.wsp_dialog import WspImportMixin
 from gui.derived_dialog import DerivedParamsMixin
 from gui.metadata_dialog import MetadataInspectorMixin
+from gui.groups_dialog import GroupsMixin
+from gui.qc_tab import QcTabMixin
+from gui.dimred_tab import DimRedTabMixin
 from gui.experiment import ExperimentMixin
 from gui.data_access import DataAccessMixin
 from gui.common import CommonMixin
@@ -57,6 +60,9 @@ class GatingApp(
     WspImportMixin,
     DerivedParamsMixin,
     MetadataInspectorMixin,
+    GroupsMixin,
+    QcTabMixin,
+    DimRedTabMixin,
     ExperimentMixin,
     DataAccessMixin,
     CommonMixin,
@@ -78,6 +84,8 @@ class GatingApp(
         self._load_comp_settings()
         self._load_excluded_files()
         self._load_derived_params()
+        self._load_groups_state()
+        self._qc_cache: dict = {}
         try:
             self.fcs_paths = self._filter_excluded(find_fcs_files(input_dir, recursive=True))
         except FileNotFoundError:
@@ -223,6 +231,8 @@ class GatingApp(
         ttk.Button(
             left, text="Metadaten / Spannungen anzeigen (Strg+I)...", command=self._open_metadata_inspector
         ).pack(fill="x", padx=4, pady=(0, 4))
+        ttk.Button(left, text="Gruppen zuordnen...", command=self._open_groups_dialog).pack(
+            fill="x", padx=4, pady=(0, 4))
 
         excl = ttk.Frame(left)
         excl.pack(fill="x", padx=4, pady=(0, 4))
@@ -264,26 +274,33 @@ class GatingApp(
         stats_tab = ttk.Frame(self.notebook)
         overlay_tab = ttk.Frame(self.notebook)
         panel_tab = ttk.Frame(self.notebook)
+        qc_tab = ttk.Frame(self.notebook)
+        dimred_tab = ttk.Frame(self.notebook)
         # tab widget path -> redraw callback for "the visible tab follows the selected file"
         self._tab_redraw = {
             str(comp_tab): self._redraw_comp,
+            str(qc_tab): self._redraw_qc,
             str(kinetics_tab): self._redraw_kinetics,
             str(stats_tab): self._redraw_stats,
             str(overlay_tab): self._redraw_overlay,
         }
         self.notebook.add(gating_tab, text="Gating")
         self.notebook.add(comp_tab, text="Kompensation")
+        self.notebook.add(qc_tab, text="QC (flowAI-ähnlich)")
         self.notebook.add(kinetics_tab, text="Kinetik")
         self.notebook.add(stats_tab, text="Statistik")
         self.notebook.add(overlay_tab, text="Histogramm-Overlay")
         self.notebook.add(panel_tab, text="Panel-Export")
+        self.notebook.add(dimred_tab, text="Dimensionsreduktion")
 
         self._build_gating_tab(gating_tab)
         self._build_comp_tab(comp_tab)
+        self._build_qc_tab(qc_tab)
         self._build_kinetics_tab(kinetics_tab)
         self._build_stats_tab(stats_tab)
         self._build_overlay_tab(overlay_tab)
         self._build_panel_tab(panel_tab)
+        self._build_dimred_tab(dimred_tab)
         self._refresh_gate_source_combos()
 
     def _on_tab_changed(self, _event):

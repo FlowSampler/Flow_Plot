@@ -19,6 +19,10 @@ Oberfläche (Tkinter + Matplotlib).
 - **Histogramm-Overlay** mehrerer Dateien (übereinander, versetzt, gestaffelt, getrennte Panels)
 - **Panel-Export**: beliebig viele Populationen × Marker × Statistiken (Anzahl, % Eltern-Gate,
   MFI Median / Mean / geom. Mean, rCV) für alle Dateien in **einer** Excel-Tabelle mit Spalten-Heatmap
+- **QC (flowAI-ähnlich)**: automatische Bereinigung über die Messzeit (Flussrate, Signalsprünge,
+  gesättigte Events, optional Zusammensetzung nach dem flowClean-Prinzip) → Gate „QC Good Events“
+- **Dimensionsreduktion**: UMAP, opt-SNE, t-SNE und PCA über viele Dateien, Dateien nach Gruppen
+  auswählen, Vorgate, gleich große Stichproben pro Datei oder pro Gruppe
 - **Export** als CSV/PNG, Plots per Klick in die Zwischenablage (Strg+V in PowerPoint/Word)
 
 ## Installation
@@ -95,6 +99,9 @@ Flow_Plot/
 │   │   ├── stats_tab.py      #   Statistik-Tab
 │   │   ├── overlay_tab.py    #   Histogramm-Overlay-Tab
 │   │   ├── panel_tab.py      #   Panel-Export-Tab
+│   │   ├── qc_tab.py         #   QC-Tab (flowAI-ähnliche Bereinigung)
+│   │   ├── dimred_tab.py     #   Dimensionsreduktion-Tab (UMAP / opt-SNE / t-SNE / PCA)
+│   │   ├── groups_dialog.py  #   Gruppen zuordnen (Datei → Gruppe)
 │   │   ├── wsp_dialog.py     #   FlowJo-Workspace-Import-Dialog
 │   │   ├── experiment.py     #   Experiment-Ordner, Dateiliste, ausgeblendete Dateien
 │   │   ├── data_access.py    #   Daten laden, aktive Kompensation, Populations-Masken
@@ -103,6 +110,9 @@ Flow_Plot/
 │   ├── compensation.py       # Spillover-Matrizen: lesen, anwenden, speichern, CSV
 │   ├── wsp_import.py         # FlowJo-Workspace (.wsp) importieren
 │   ├── panel_export.py       # Panel-Export (viele Statistiken, eine Excel-Tabelle)
+│   ├── groups.py             # Probengruppen: groups.json, automatische Vorschläge
+│   ├── qc_clean.py           # QC über die Messzeit (Flussrate, Changepoints, Sättigung)
+│   ├── dimred.py             # Downsampling, Transformation, UMAP / opt-SNE / t-SNE / PCA
 │   ├── kinetics.py           # Ratio, Zeit-Binning, Kinetik- und Ridgeline-Plots
 │   ├── histogram_overlay.py  # Histogramm-Overlays mehrerer Dateien
 │   ├── transforms.py         # Achsen-Transformationen (Linear / Log / Logicle)
@@ -116,7 +126,8 @@ Flow_Plot/
 
 Pro Experiment-Ordner (über "Experiment-Ordner wählen..." links in der GUI) legt das Tool
 Unterordner an: `gates/` (Gate-Sets), `strategies/` (ganze Gate-Bäume), `compensation/`
-(Experiment-Matrix), `panels/` (Panel-Vorlagen) und `exports/` (Exporte). Messdaten (`*.fcs`)
+(Experiment-Matrix), `panels/` (Panel-Vorlagen), `qc/` (QC-Ergebnisse), `embeddings/`
+(UMAP/t-SNE-Ergebnisse) und `exports/` (Exporte); die Gruppenzuordnung steht in `groups.json`. Messdaten (`*.fcs`)
 und Ergebnisse (`*.csv`, `*.png`, `exports/`) werden per `.gitignore` bewusst **nicht**
 versioniert. Beim Start lassen sich die Ordner auch über `--input-dir` und `--gates-dir` angeben.
 
@@ -401,6 +412,55 @@ Tabelle im Wide-Format (eine Zeile pro Probe, eine Spalte pro Population | Marke
 - Panels als Vorlage speichern/laden (`panels/`), um sie in anderen Experimenten wiederzuverwenden.
 - Export als **Excel** (Blatt "Daten" mit Heatmap pro Spalte, "Panel" = Definition,
   "Gates" = verwendete Gate-Variante je Datei) oder als CSV.
+
+### Gruppen
+
+Links **"Gruppen zuordnen..."** (oder im Tab "Dimensionsreduktion"): jede Datei gehört zu genau
+einer Gruppe (Bedingung, Spender, Zeitpunkt ...). Automatisch vorschlagen nach
+**Dateiname ohne laufende Nummer** (`I83-E95_04 vehicle lysate` → `vehicle lysate`), nach
+**Unterordner**, nach einer **Musterliste** (`vehicle, Wort, control`) oder nach einem
+**FCS-Keyword** (z.B. `TUBE NAME`, `$SRC`), dann Dateien markieren und von Hand korrigieren.
+Die Reihenfolge der Gruppen bestimmt Legende und Panel-Reihenfolge.
+
+### QC-Tab (flowAI-ähnlich)
+
+Eigene Python-Umsetzung der Ideen von **flowAI** (Monaco et al. 2016) und **flowClean**
+(Fletez-Brant et al. 2016) — die Ergebnisse sind **nicht identisch** mit den R-Paketen. Die
+Messung wird in Zeit-Bins geteilt (auto ≈ 1 Bin pro 1000 Events), dann:
+
+- **Flussrate**: Bins mit auffälliger Eventrate (robuster z-Wert) → Verstopfung, Luftblase
+- **Signalstabilität**: Median pro Bin und Kanal (arcsinh), Changepoint-Suche (PELT); Abschnitte,
+  deren Niveau vom längsten stabilen Abschnitt um mehr als "Min. Verschiebung" × Streuung
+  abweicht, werden entfernt
+- **Messbereich**: gesättigte Events (≥ 99,9 % von `$PnR`) in einem der geprüften Kanäle
+- **Zusammensetzung** (optional, flowClean-Prinzip): Anteile der Phänotypen (über/unter Median
+  in bis zu 6 Fluoreszenzkanälen) pro Bin, CLR-transformiert, ebenfalls Changepoint-Suche
+
+Die QC rechnet auf den Rohdaten. Ergebnis pro Datei in `qc/`, sichtbar als neuer Kanal **`QC`**
+(1 = gut, 0 = entfernt) in allen Tabs, plus das Gate-Set **"QC Good Events"** (für alle Dateien),
+das man als oberstes Gate verwenden kann. Plot: Events pro Bin und Median eines Kanals über die
+Zeit, entfernte Bereiche farbig hinterlegt; Übersichtstabelle aller Dateien als CSV exportierbar.
+
+### Dimensionsreduktion-Tab
+
+1. **Dateien nach Gruppe** anhaken (Klick auf Gruppe = ganze Gruppe). "Events zählen" zeigt pro
+   Datei die Events der Population und die geplante Stichprobe.
+2. **Population (Vorgate)**: ein gespeichertes Gate-Set (z.B. Live Singlets), optional zusätzlich
+   nur QC-gute Events. **Stichprobe**: gleich viele pro Datei (so viele wie die kleinste Datei
+   oder fest N), gleich viele pro Gruppe (N oder Größe der kleinsten Gruppe, gleichmäßig auf
+   die Dateien der Gruppe verteilt) oder alle Events. Die Zufallsauswahl ist über den **Seed**
+   reproduzierbar und pro Datei stabil, auch wenn andere Dateien dazukommen.
+3. **Kanäle** (Standard: alle Fluoreszenzkanäle), Transformation **arcsinh** (Kofaktor, z.B.
+   150 konventionell, 6000 spektral) oder **Logicle**, optional z-Score.
+4. **Methode**: UMAP (n_neighbors, min_dist), **opt-SNE** (Belkina et al. 2019: Lernrate n/12,
+   automatischer Stopp von Early Exaggeration und Optimierung), klassisches t-SNE, PCA.
+   Die Berechnung läuft im Hintergrund; t-SNE/opt-SNE lassen sich abbrechen.
+
+Ergebnisse landen mit allen Einstellungen (Dateien, Gruppen, Population, Stichproben, Seed,
+Kanäle, Kompensation) in `embeddings/<Name>.npz` und können oben wieder geladen werden.
+Färben nach Gruppe, Datei, Dichte oder Markerexpression; "ein Panel pro Gruppe" zeigt jede
+Gruppe vor den übrigen Events in Grau. Export als CSV (Koordinaten + Datei, Gruppe, Event-Nr.,
+transformierte Werte) und Plot-Export / Zwischenablage wie in den anderen Tabs.
 
 ## Hinweise
 

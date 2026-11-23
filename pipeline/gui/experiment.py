@@ -67,6 +67,8 @@ class ExperimentMixin:
         if added or removed:
             self.cohort_df = None  # cohort statistics covered the old file set
         self._refresh_overlay_file_list()
+        self._refresh_dimred_files()
+        self._qc_refresh_table()
         self._update_restore_excluded_button()
 
         hidden = f", {len(self.excluded_files)} ausgeblendet" if self.excluded_files else ""
@@ -283,6 +285,8 @@ class ExperimentMixin:
         self.input_dir = root_dir
         self._load_excluded_files()
         self._load_derived_params()
+        self._load_groups_state()
+        self._qc_reset_cache()
         fcs_paths = self._filter_excluded(fcs_paths)
         if not fcs_paths:  # everything hidden: show all again rather than an empty, broken view
             self.excluded_files.clear()
@@ -321,6 +325,8 @@ class ExperimentMixin:
         self.ov_linestyles.clear()
         self.ov_order = []
         self._refresh_overlay_file_list(select_paths=set())
+        self._dr_on_experiment_loaded()
+        self._qc_on_experiment_loaded()
         self._select_file_index(0)
         self.status_var.set(
             f"Experiment geladen: {len(self.fcs_paths)} FCS-Datei(en) aus '{root_dir}'. "
@@ -369,6 +375,8 @@ class ExperimentMixin:
             self.ov_channel_b_var.set(channels[1] if len(channels) > 1 else channels[0])
 
         self._refresh_comp_channels(channels)
+        self._refresh_qc_channels(channels)
+        self._refresh_dimred_channels(channels, fcs.marker_names or {})
         self._redraw_visible_tab()
         self._sync_metadata_inspector()
 

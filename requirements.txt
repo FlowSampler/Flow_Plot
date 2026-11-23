@@ -7,5 +7,9 @@ scipy>=1.13
 pillow>=10.0
 # Excel-Export (Panel-Export mit Spalten-Heatmap)
 openpyxl>=3.1
+# Dimensionsreduktion (Tab "Dimensionsreduktion": UMAP, opt-SNE/t-SNE, PCA)
+umap-learn>=0.5.7
+openTSNE>=1.0
+scikit-learn>=1.4
 # nur für "Plot in Zwischenablage kopieren" (Windows-Zwischenablage)
 pywin32>=306; sys_platform == "win32"

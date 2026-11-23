@@ -13,6 +13,7 @@ from gating import apply_named_gate_set, list_gate_set_names, node_mask, resolve
 from compensation import CompMatrix, compensate, load_matrix
 from derived import apply_derived
 from io_utils import FcsData, load_fcs
+from qc_clean import QC_CHANNEL
 from gui.constants import GATE_SOURCE_LIVE, GATE_SOURCE_NONE, COMP_MODES, COMP_MATRIX_FILE, COMP_SETTINGS_FILE
 
 
@@ -51,6 +52,11 @@ class DataAccessMixin:
                         f"{data.filename}: abgeleitete(r) Parameter nicht berechnet — "
                         + "; ".join(f"{n}: {msg}" for n, msg in errors.items())
                     )
+            # QC result (tab 'QC'): channel 'QC' = 1 for good events, 0 for removed
+            # ones, so the gate-set 'QC Good Events' works in every tab.
+            good = self._qc_good_mask(path, len(data.df)) if hasattr(self, "_qc_good_mask") else None
+            if good is not None:
+                data = dataclasses.replace(data, df=data.df.assign(**{QC_CHANNEL: good.astype(float)}))
             self.data_cache[path] = data
         return self.data_cache[path]
 
@@ -60,7 +66,7 @@ class DataAccessMixin:
         compensation off and no derived parameters both caches share the
         same object anyway."""
         if path in self.data_cache and self.data_cache[path].compensation == "keine" \
-                and not getattr(self, "derived_params", []):
+                and not getattr(self, "derived_params", []) and QC_CHANNEL not in self.data_cache[path].df.columns:
             return self.data_cache[path]
         if path not in self._raw_cache:
             if len(self._raw_cache) >= 3:
@@ -155,6 +161,11 @@ class DataAccessMixin:
             combo["values"] = values
             if var.get() not in values:
                 var.set(values[0])
+        if hasattr(self, "dr_pop_combo"):
+            dr_values = values[1:]  # batch over many files: no 'Live' view
+            self.dr_pop_combo["values"] = dr_values
+            if self.dr_pop_var.get() not in dr_values:
+                self.dr_pop_var.set(dr_values[0])
         if hasattr(self, "panel_pop_combo"):
             self._refresh_panel_gate_combos()
 
