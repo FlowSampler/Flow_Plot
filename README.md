@@ -514,6 +514,18 @@ selbst richtig zuordnet (leave-one-out). Optional auch auf Dateien anwenden, die
 Einbettung waren (gleiche Kanäle nötig). Nach dem Umbenennen von Clustern erneut übertragen,
 damit die Gate-Set-Namen stimmen; "Entfernen" im Dialog löscht Kanal und Gate-Sets wieder.
 
+### Feedback geben / Fehler melden
+
+Menü **„Hilfe / Feedback“**, **F1** oder der Knopf unten links öffnet einen kurzen Dialog: Art
+(Fehler, Verbesserung, neue Funktion, Frage), Bereich (vorbelegt mit dem aktuellen Tab), Titel und
+Beschreibung. **„Als GitHub-Issue öffnen“** öffnet im Browser ein fertig ausgefülltes Issue, das
+nur noch abgeschickt werden muss (kostenloses GitHub-Konto nötig); **„Text kopieren“** legt den
+Text für Teams oder E-Mail in die Zwischenablage. Versionsinfos und, falls aufgetreten, die
+letzte Fehlermeldung des Programms können angehängt werden (Benutzerordner anonymisiert).
+Messdaten und Dateinamen werden nie gesendet. Ein Knopf „Per E-Mail senden“ erscheint, wenn
+in `pipeline/gui/feedback_dialog.py` `FEEDBACK_EMAIL` oder die Umgebungsvariable
+`FLOWPLOT_FEEDBACK_EMAIL` gesetzt ist.
+
 ## Hinweise
 
 - Ratio wird nur aus Events berechnet, bei denen **beide** Kanäle > "Min. Signal" sind

@@ -43,6 +43,7 @@ from gui.qc_tab import QcTabMixin
 from gui.dimred_cluster import DimRedClusterMixin
 from gui.dimred_transfer import DimRedTransferMixin
 from gui.dimred_tab import DimRedTabMixin
+from gui.feedback_dialog import FeedbackMixin
 from gui.experiment import ExperimentMixin
 from gui.data_access import DataAccessMixin
 from gui.common import CommonMixin
@@ -67,6 +68,7 @@ class GatingApp(
     DimRedTabMixin,
     DimRedClusterMixin,
     DimRedTransferMixin,
+    FeedbackMixin,
     ExperimentMixin,
     DataAccessMixin,
     CommonMixin,
@@ -79,6 +81,7 @@ class GatingApp(
 
     def __init__(self, master, input_dir: str, gates_dir: str):
         super().__init__(master)
+        self._install_error_capture()
         self.input_dir = input_dir
         self.gates_dir = gates_dir
         self.exports_dir = self._derive_sibling_dir(gates_dir, "exports")
@@ -165,6 +168,7 @@ class GatingApp(
 
     def _build_ui(self):
         self.pack(fill="both", expand=True)
+        self._build_help_menu()
 
         root_pane = ttk.PanedWindow(self, orient="horizontal")
         root_pane.pack(fill="both", expand=True)
@@ -266,6 +270,8 @@ class GatingApp(
             "Speichern korrekt navigierbar bleiben)",
             foreground="#555", wraplength=250
         ).pack(anchor="w", padx=4, pady=(0, 8))
+        ttk.Button(left, text="Feedback geben / Fehler melden (F1)...", command=self._open_feedback_dialog).pack(
+            fill="x", padx=4, pady=(0, 6))
 
         # ---- right side: tabs for Gating, Kinetik and Statistik ----
         self.notebook = ttk.Notebook(root_pane)
